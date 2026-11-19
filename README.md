@@ -1,4 +1,4 @@
-# Forma — AI Studio
+# Osiris — AI Studio
 
 En enkel AI-byggare med Next.js App Router, TypeScript och Tailwind CSS. Beskriv en webbplats, ett spel eller en illustration i chatten, så genererar Groq en fristående HTML-fil som visas i en isolerad förhandsvisning. Spel byggs med HTML5 Canvas och bilder/illustrationer som SVG.
 
