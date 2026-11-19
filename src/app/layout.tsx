@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Forma — AI Studio",
-  description: "Skapa och förhandsgranska webbplatser med AI.",
+  title: "Osiris — AI Studio",
+  description: "Bygg webbplatser, spel och illustrationer med Osiris AI.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

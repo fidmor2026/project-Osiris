@@ -14,7 +14,56 @@ html,
 body {
   height: 100%;
   margin: 0;
-  background: #f7f7f8;
-  color: #202124;
+  background: #f7f8fc;
+  color: #172033;
   font-family: Arial, Helvetica, sans-serif;
+}
+
+.osiris-theme {
+  color-scheme: light;
+  background-color: #f7f8fc;
+  color: #172033;
+}
+
+.osiris-theme [class*="text-white"] {
+  color: #344256 !important;
+}
+
+.osiris-theme [class*="bg-gradient-to-"][class*="text-white"] {
+  color: #fff !important;
+}
+
+.osiris-theme [class*="text-violet-100"],
+.osiris-theme [class*="text-violet-200"],
+.osiris-theme [class*="text-cyan-100"],
+.osiris-theme [class*="text-cyan-200"],
+.osiris-theme [class*="text-emerald-100"],
+.osiris-theme [class*="text-emerald-200"] {
+  color: #52617a !important;
+}
+
+.osiris-theme [class*="bg-gradient-to-"][class*="text-violet-200"],
+.osiris-theme [class*="bg-gradient-to-"][class*="text-cyan-200"] {
+  color: #fff !important;
+}
+
+.osiris-theme [class*="border-white"] {
+  border-color: #e2e8f0 !important;
+}
+
+.osiris-theme [class*="bg-[#09090b]"],
+.osiris-theme [class*="bg-[#0c0c10]"],
+.osiris-theme [class*="bg-[#0d0d11]"],
+.osiris-theme [class*="bg-[#101014]"],
+.osiris-theme [class*="bg-[#111115]"] {
+  background-color: #fff !important;
+}
+
+.osiris-theme [class*="bg-black/20"] {
+  background-color: #f8fafc !important;
+}
+
+.osiris-theme pre[class*="bg-[#111114]"] {
+  background-color: #111827 !important;
+  color: #f8fafc !important;
 }
