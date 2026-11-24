@@ -6,8 +6,7 @@ En enkel AI-byggare med Next.js App Router, TypeScript och Tailwind CSS. Beskriv
 
 1. Lägg till din nyckel i `.env`:
 
-   ```env
-   GROQ_API_KEY=din_groq_api_nyckel
+   `
    ```
 
 2. Installera beroenden och starta utvecklingsservern:
