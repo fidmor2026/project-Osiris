@@ -10,8 +10,8 @@ import {
   useProjects,
 } from "@/lib/projects";
 import type { ChatMessage, Project, ProjectType } from "@/lib/projects";
-import { useAuth } from "@/lib/auth";
-import { ensureAnonymousSession } from "@/lib/auth";
+import { isVerifiedSession, useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 
 type GenerateResponse = {
   html?: string;
@@ -170,7 +170,8 @@ function TypeBadge({ type }: { type: ProjectType }) {
 
 export default function Home() {
   const { session, loading: authLoading, error: authError } = useAuth();
-  const userId = session?.user.id ?? null;
+  const signedIn = isVerifiedSession(session);
+  const userId = signedIn ? session.user.id : null;
   const {
     projects,
     loading: projectsLoading,
@@ -193,6 +194,12 @@ export default function Home() {
   const [error, setError] = useState("");
   const [isPublishOpen, setIsPublishOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authNotice, setAuthNotice] = useState("");
+  const [authFormError, setAuthFormError] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const activeProject =
@@ -227,7 +234,10 @@ export default function Home() {
       await updateProject(userId, projectId, { messages });
       const response = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.access_token ?? ""}`,
+        },
         body: JSON.stringify({
           prompt: trimmedPrompt,
           currentHtml,
@@ -418,7 +428,9 @@ export default function Home() {
         published: true,
       });
       setProjectSlug(slug);
-      setMarketNotice("Projektet är publicerat och länken kan öppnas av vem som helst.");
+      setMarketNotice(
+        "Länken har skapats. Den kan endast öppnas av ditt verifierade Osiris-konto.",
+      );
     } catch (publishError) {
       console.error("Could not publish the Osiris project:", publishError);
       setMarketNotice(
@@ -495,12 +507,73 @@ export default function Home() {
     if (!activeProject) return;
     try {
       await navigator.clipboard.writeText(
-        `${window.location.origin}/p/${activeProject.slug}`,
+        `${window.location.origin}/p/${encodeURIComponent(projectSlug || activeProject.slug)}`,
       );
       setCopied(true);
     } catch (copyError) {
       console.error("Could not copy Osiris preview link:", copyError);
       setError("Kunde inte kopiera länken. Markera och kopiera den manuellt.");
+    }
+  }
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthNotice("");
+    setAuthFormError("");
+
+    try {
+      if (authMode === "sign-up") {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (signUpError) throw signUpError;
+
+        if (data.session) {
+          const { error: signOutError } = await supabase.auth.signOut();
+          if (signOutError) throw signOutError;
+          throw new Error(
+            "Supabase tillåter inloggning utan e-postverifiering. Aktivera e-postbekräftelse i Authentication → Sign In / Providers → Email och försök igen.",
+          );
+        }
+
+        setAuthNotice(
+          "Kontot är skapat. Öppna verifieringslänken som skickats till din e-post innan du loggar in.",
+        );
+        setAuthMode("sign-in");
+        setAuthPassword("");
+      } else {
+        const { data, error: signInError } =
+          await supabase.auth.signInWithPassword({
+            email: authEmail.trim(),
+            password: authPassword,
+          });
+        if (signInError) throw signInError;
+        if (!data.user.email_confirmed_at || data.user.is_anonymous) {
+          await supabase.auth.signOut();
+          throw new Error("Verifiera din e-postadress innan du loggar in.");
+        }
+      }
+    } catch (submitError) {
+      console.error("Could not complete Osiris authentication:", submitError);
+      setAuthFormError(
+        submitError instanceof Error
+          ? submitError.message
+          : "Inloggningen misslyckades. Kontrollera uppgifterna och försök igen.",
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function signOut() {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) {
+      console.error("Could not sign out of Osiris:", signOutError);
+      setError("Det gick inte att logga ut. Försök igen.");
     }
   }
 
@@ -519,7 +592,7 @@ export default function Home() {
     );
   }
 
-  if (!session) {
+  if (!signedIn) {
     return (
       <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#f7f8fc] px-4 py-12 text-slate-900">
         <div className="pointer-events-none absolute -left-40 -top-40 size-[520px] rounded-full bg-violet-300/30 blur-[130px]" />
@@ -529,23 +602,78 @@ export default function Home() {
             <BrandMark />
           </div>
           <h1 className="mt-8 text-2xl font-semibold tracking-tight">
-            Osiris kunde inte ansluta
+            {authMode === "sign-in" ? "Logga in på Osiris" : "Skapa ditt konto"}
           </h1>
-          <p role="alert" className="mt-2 text-sm leading-6 text-slate-500">
-            {authError || "En anonym Supabase-session behövs för att spara dina projekt."}
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            Logga in med ett verifierat konto för att komma åt dina projekt.
           </p>
-          <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-            Aktivera <strong>Anonymous Sign-Ins</strong> i Supabase Dashboard
-            under Authentication → Providers. Ingen inloggning eller registrering
-            krävs.
-          </div>
-          <button
-            type="button"
-            onClick={() => void ensureAnonymousSession()}
-            className="mt-6 h-11 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-lg shadow-violet-200 transition hover:brightness-105"
-          >
-            Försök igen
-          </button>
+          {authError && (
+            <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700">
+              {authError}
+            </p>
+          )}
+          {authNotice && (
+            <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">
+              {authNotice}
+            </p>
+          )}
+          {authFormError && (
+            <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-xs leading-5 text-rose-700">
+              {authFormError}
+            </p>
+          )}
+          <form onSubmit={submitAuth} className="mt-6 space-y-4">
+            <label className="block text-xs font-medium text-slate-600">
+              E-post
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={authEmail}
+                onChange={(event) => setAuthEmail(event.target.value)}
+                className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
+                placeholder="du@exempel.se"
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              Lösenord
+              <input
+                type="password"
+                autoComplete={authMode === "sign-in" ? "current-password" : "new-password"}
+                minLength={8}
+                required
+                value={authPassword}
+                onChange={(event) => setAuthPassword(event.target.value)}
+                className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
+                placeholder="Minst 8 tecken"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="h-11 w-full rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-lg shadow-violet-200 transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
+            >
+              {authBusy
+                ? "Vänta…"
+                : authMode === "sign-in"
+                  ? "Logga in"
+                  : "Skapa konto"}
+            </button>
+          </form>
+          <p className="mt-5 text-center text-xs text-slate-500">
+            {authMode === "sign-in" ? "Har du inget konto?" : "Har du redan ett konto?"}{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode(authMode === "sign-in" ? "sign-up" : "sign-in");
+                setAuthFormError("");
+                setAuthNotice("");
+              }}
+              className="font-semibold text-violet-700 hover:text-violet-900"
+            >
+              {authMode === "sign-in" ? "Skapa konto" : "Logga in"}
+            </button>
+          </p>
         </section>
       </main>
     );
@@ -581,6 +709,13 @@ export default function Home() {
             <span className="hidden max-w-36 truncate text-[11px] text-slate-500 sm:inline">
               Sparas säkert
             </span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white/65 transition hover:bg-white/[0.08] hover:text-white"
+            >
+              Logga ut
+            </button>
           </div>
         </header>
 
@@ -860,6 +995,13 @@ export default function Home() {
                 <path d="M10 13V4m0 0L6.5 7.5M10 4l3.5 3.5M4.5 11.5v3A1.5 1.5 0 0 0 6 16h8a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               Publicera
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="hidden rounded-lg border border-white/10 bg-white/[0.035] px-3 py-2 text-[10px] text-white/55 transition hover:bg-white/[0.07] hover:text-white sm:inline-flex"
+            >
+              Logga ut
             </button>
           </div>
         </div>
@@ -1169,14 +1311,14 @@ export default function Home() {
               </span>
             </div>
             <p className="mt-2 text-[10px] leading-5 text-white/35">
-              Publicerad kod hämtas från Supabase och kan öppnas av vem som
-              helst via länken nedan.
+              Projektet sparas i Supabase. Endast ägarens verifierade konto kan
+              öppna förhandsvisningen.
             </p>
 
             {activeProject.published ? (
               <div className="mt-5 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5">
                 <p className="text-[9px] font-medium uppercase tracking-[0.12em] text-white/35">
-                  Offentlig förhandsvisningslänk
+                  Privat förhandsvisningslänk
                 </p>
                 <a
                   href={localPreviewPath}

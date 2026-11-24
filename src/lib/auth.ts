@@ -21,6 +21,7 @@ let subscription:
   | undefined;
 let sessionRequest: Promise<void> | undefined;
 const listeners = new Set<() => void>();
+let invalidSessionCleanupScheduled = false;
 
 function notify() {
   listeners.forEach((listener) => listener());
@@ -31,55 +32,68 @@ function setSnapshot(next: AuthSnapshot) {
   notify();
 }
 
+export function isVerifiedSession(session: Session | null): session is Session {
+  return Boolean(
+    session &&
+      !session.user.is_anonymous &&
+      session.user.email_confirmed_at,
+  );
+}
+
+function publishSession(session: Session | null) {
+  if (!session || isVerifiedSession(session)) {
+    setSnapshot({ session, loading: false, error: "" });
+    return;
+  }
+
+  setSnapshot({ session: null, loading: false, error: "" });
+  if (invalidSessionCleanupScheduled) return;
+  invalidSessionCleanupScheduled = true;
+  setTimeout(() => {
+    void supabase.auth
+      .signOut()
+      .then(({ error }) => {
+        if (error) {
+          console.error("Could not clear an unverified Osiris session:", error);
+        }
+      })
+      .catch(() => {
+        console.error("Could not reach Supabase Auth to clear an unverified session.");
+      })
+      .finally(() => {
+        invalidSessionCleanupScheduled = false;
+      });
+  }, 0);
+}
+
 function startAuthListener() {
   if (started) return;
   started = true;
 
   const listener = supabase.auth.onAuthStateChange((_event, session) => {
-    setSnapshot({ session, loading: false, error: "" });
+    publishSession(session);
   });
   subscription = listener.data.subscription;
 
-  void ensureAnonymousSession();
-}
-
-export function ensureAnonymousSession() {
-  if (sessionRequest) return sessionRequest;
-
-  setSnapshot({ ...snapshot, loading: true, error: "" });
-  sessionRequest = (async () => {
-    try {
-      const { data, error } = await supabase.auth.getSession();
-      if (error) throw error;
-      if (data.session) {
-        setSnapshot({ session: data.session, loading: false, error: "" });
-        return;
-      }
-
-      const anonymous = await supabase.auth.signInAnonymously();
-      if (anonymous.error) throw anonymous.error;
-      if (!anonymous.data.session) {
-        throw new Error("Supabase returnerade ingen anonym session.");
-      }
-      setSnapshot({
-        session: anonymous.data.session,
-        loading: false,
-        error: "",
+  if (!sessionRequest) {
+    sessionRequest = supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        publishSession(data.session);
+      })
+      .catch((error: unknown) => {
+        console.error("Could not read the Supabase session:", error);
+        setSnapshot({
+          session: null,
+          loading: false,
+          error: "Kunde inte ansluta till Supabase Auth. Försök igen.",
+        });
+      })
+      .finally(() => {
+        sessionRequest = undefined;
       });
-    } catch (error) {
-      console.error("Could not create an anonymous Supabase session:", error);
-      setSnapshot({
-        session: null,
-        loading: false,
-        error:
-          "Kunde inte starta en anonym Supabase-session. Aktivera Anonymous Sign-Ins i Supabase Authentication → Providers.",
-      });
-    } finally {
-      sessionRequest = undefined;
-    }
-  })();
-
-  return sessionRequest;
+  }
 }
 
 export function subscribeAuth(listener: () => void) {

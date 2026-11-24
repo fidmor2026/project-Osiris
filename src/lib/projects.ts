@@ -331,14 +331,17 @@ export async function deleteProject(userId: string, projectId: string) {
   });
 }
 
-export async function getPublishedProject(slug: string) {
-  const { data, error } = await supabase.rpc("get_published_project", {
-    target_slug: slug,
-  });
-
+export async function getPublishedProject(slug: string, userId: string) {
+  const { data, error } = await supabase
+    .from("projects")
+    .select("slug, name, type, code")
+    .eq("slug", slug)
+    .eq("owner_id", userId)
+    .eq("is_published", true)
+    .maybeSingle();
   if (error) throw error;
-  const project = Array.isArray(data) ? data[0] : data;
-  if (!project) return null;
+  if (!data) return null;
+  const project = data;
   if (
     project.type !== "game" &&
     project.type !== "website" &&
@@ -363,9 +366,15 @@ export type OmarketListing = {
   updatedAt: string;
 };
 
-export async function getOmarketListings() {
-  const { data, error } = await supabase.rpc("get_omarket_listings");
-
+export async function getOmarketListings(userId: string) {
+  const { data, error } = await supabase
+    .from("projects")
+    .select("id, slug, name, type, price, updated_at")
+    .eq("owner_id", userId)
+    .eq("is_published", true)
+    .eq("is_for_sale", true)
+    .not("price", "is", null)
+    .order("updated_at", { ascending: false });
   if (error) throw error;
   if (!Array.isArray(data)) {
     throw new Error("Supabase returnerade en ogiltig Omarket-lista.");

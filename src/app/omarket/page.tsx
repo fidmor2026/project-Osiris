@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getOmarketListings } from "@/lib/projects";
 import type { OmarketListing } from "@/lib/projects";
+import { isVerifiedSession, useAuth } from "@/lib/auth";
 
 function priceText(price: number) {
   return new Intl.NumberFormat("sv-SE", {
@@ -14,13 +15,24 @@ function priceText(price: number) {
 }
 
 export default function OmarketPage() {
+  const { session, loading: authLoading } = useAuth();
+  const signedIn = isVerifiedSession(session);
+  const userId = signedIn ? session.user.id : null;
   const [listings, setListings] = useState<OmarketListing[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!userId) {
+      setLoading(false);
+      setListings([]);
+      return;
+    }
+
     let active = true;
-    void getOmarketListings()
+    setLoading(true);
+    void getOmarketListings(userId)
       .then((result) => {
         if (active) setListings(result);
       })
@@ -35,7 +47,7 @@ export default function OmarketPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, userId]);
 
   return (
     <main className="min-h-dvh bg-[#f7f8fc] text-slate-900">
@@ -72,7 +84,24 @@ export default function OmarketPage() {
           </p>
         </div>
 
-        {loading ? (
+        {authLoading ? (
+          <div className="mt-12 rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">
+            Kontrollerar inloggning…
+          </div>
+        ) : !signedIn ? (
+          <div className="mt-12 rounded-2xl border border-slate-200 bg-white p-8">
+            <h2 className="text-sm font-semibold">Logga in för att öppna Omarket</h2>
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              Marknadsplatsen är privat och kräver ett verifierat Osiris-konto.
+            </p>
+            <Link
+              href="/"
+              className="mt-5 inline-flex rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-slate-700"
+            >
+              Till inloggning
+            </Link>
+          </div>
+        ) : loading ? (
           <div className="mt-12 rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">
             Hämtar Omarket-listningar…
           </div>
