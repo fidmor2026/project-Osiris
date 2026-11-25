@@ -13,7 +13,7 @@ Osiris bygger webbplatser, spel och SVG-illustrationer med Groq. Projekt, konver
    ```
 
 2. Kör SQL-migreringen `supabase/migrations/20261119090000_osiris_projects_rls.sql` i Supabase SQL Editor. Den kompletterar `projects` med ägarskap, versioner och marknadsplatsfält och sätter RLS-policyer.
-3. Aktivera **Anonymous Sign-Ins** i Supabase Dashboard → Authentication → Providers. Osiris skapar en beständig anonym session automatiskt; ingen e-post, inloggning eller registrering behövs.
+3. Aktivera **Email Verification** i Supabase Dashboard → Authentication → Providers. Utilisatörer måste verifiera sina e-postadresser innan de kan logga in.
 4. Installera och starta appen:
 
    ```bash
