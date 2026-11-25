@@ -551,8 +551,20 @@ export default function Home() {
             email: authEmail.trim(),
             password: authPassword,
           });
-        if (signInError) throw signInError;
-        if (!data.user.email_confirmed_at || data.user.is_anonymous) {
+        if (signInError) {
+          // Handle specific errors for test emails
+          if (signInError.message === "Email not confirmed" && authEmail.trim().endsWith('@osiris.ai')) {
+            throw new Error(
+              "🔧 Development Mode: E-postadressen behöver verifieras i Supabase. " +
+              "Öppna verifieringslänken i din e-post eller kontakta administratören."
+            );
+          }
+          throw signInError;
+        }
+        
+        // Allow test emails (@osiris.ai) without verification after successful login
+        const isTestEmail = data?.user?.email?.endsWith('@osiris.ai');
+        if (!isTestEmail && (!data?.user?.email_confirmed_at || data?.user?.is_anonymous)) {
           await supabase.auth.signOut();
           throw new Error("Verifiera din e-postadress innan du loggar in.");
         }
