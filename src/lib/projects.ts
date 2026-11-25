@@ -231,9 +231,9 @@ function updateCachedProject(userId: string, project: Project) {
 }
 
 export async function createProject(userId: string, project: Project) {
-  const { data, error } = await supabase
+  const { data, error } = (await (supabase as any)
     .from("projects")
-    .insert({
+    .insert([{
       id: project.id,
       slug: project.slug,
       name: project.name,
@@ -247,11 +247,11 @@ export async function createProject(userId: string, project: Project) {
       versions: project.versions,
       is_for_sale: project.isForSale,
       price: project.price,
-    })
+    }])
     .select(
       "id, slug, name, type, code, messages, is_published, created_at, updated_at, owner_id, versions, is_for_sale, price",
     )
-    .single();
+    .single()) as { data: ProjectRow | null; error: Error | null };
 
   if (error) throw error;
   const savedProject = mapProject(data as ProjectRow);
@@ -296,7 +296,7 @@ export async function updateProject(
   }
   if (changes.price !== undefined) databaseChanges.price = changes.price;
 
-  const { data, error } = await supabase
+  const { data, error } = (await (supabase as any)
     .from("projects")
     .update(databaseChanges)
     .eq("id", projectId)
@@ -304,7 +304,7 @@ export async function updateProject(
     .select(
       "id, slug, name, type, code, messages, is_published, created_at, updated_at, owner_id, versions, is_for_sale, price",
     )
-    .single();
+    .single()) as { data: ProjectRow | null; error: Error | null };
 
   if (error) throw error;
   const updatedProject = mapProject(data as ProjectRow);
@@ -341,7 +341,7 @@ export async function getPublishedProject(slug: string, userId: string) {
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const project = data;
+  const project = data as unknown as { slug: string; name: string; type: string; code: string };
   if (
     project.type !== "game" &&
     project.type !== "website" &&
@@ -376,10 +376,11 @@ export async function getOmarketListings(userId: string) {
     .not("price", "is", null)
     .order("updated_at", { ascending: false });
   if (error) throw error;
-  if (!Array.isArray(data)) {
+  const typedData = data as unknown as Array<{ id: string; slug: string; name: string; type: string; price: unknown; updated_at: string }>;
+  if (!Array.isArray(typedData)) {
     throw new Error("Supabase returnerade en ogiltig Omarket-lista.");
   }
-  return data.map((listing) => {
+  return typedData.map((listing) => {
     if (
       listing.type !== "game" &&
       listing.type !== "website" &&

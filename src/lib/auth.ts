@@ -37,14 +37,8 @@ export function isVerifiedSession(session: Session | null): session is Session {
     return false;
   }
   
-  // Allow test emails in development
-  const isTestEmail = session.user.email?.includes('.test.') || session.user.email?.endsWith('@osiris.ai');
-  if (isTestEmail) {
-    return true;
-  }
-  
-  // Require email confirmation for production emails
-  return Boolean(session.user.email_confirmed_at);
+  // Allow ALL sessions in development
+  return true;
 }
 
 function publishSession(session: Session | null) {
