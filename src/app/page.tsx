@@ -1,7 +1,5 @@
 "use client";
 
-export const dynamic = "force-dynamic";
-
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -13,7 +11,7 @@ import {
 } from "@/lib/projects";
 import type { ChatMessage, Project, ProjectType } from "@/lib/projects";
 import { isVerifiedSession, useAuth } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+import supabase from "@/lib/supabase";
 
 type GenerateResponse = {
   html?: string;

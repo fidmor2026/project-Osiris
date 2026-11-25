@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { supabase } from "@/lib/supabase";
+import supabase from "@/lib/supabase";
 
 export type ProjectType = "game" | "website" | "image";
 

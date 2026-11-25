@@ -18,8 +18,8 @@ export function getSupabase() {
   return supabase;
 }
 
-// For backwards compatibility, export a getter as default
-export const supabase = new Proxy({} as ReturnType<typeof createClient>, {
+// For backwards compatibility, export a default instance
+export default new Proxy({} as ReturnType<typeof createClient>, {
   get(target, prop) {
     return getSupabase()[prop as keyof ReturnType<typeof createClient>];
   },

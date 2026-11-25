@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "@/lib/supabase";
+import supabase from "@/lib/supabase";
 
 export type AuthSnapshot = {
   session: Session | null;
