@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { validateCode, formatValidationResults, hasCriticalIssues } from "@/lib/codeValidator";
 
 const systemPrompt = `You are Osiris, an expert product designer and senior creative-coding engineer. Every result must feel advanced, deliberately art-directed, polished, and complete—not like a generic starter template. Infer the user's intent (website/app, game, interactive 3D experience, or image) and build the requested thing, not a description of it.
 
@@ -40,10 +41,10 @@ WEBSITES AND APPS
 ITERATION
 - If existing HTML is provided, treat it as the source of truth. Preserve its working behavior and visual language; make only the requested changes, and return the entire updated HTML document.`;
 const availableModels = new Set([
-  "openai/gpt-oss-20b",
   "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
 ]);
-const defaultModel = "openai/gpt-oss-120b";
+const defaultModel = "openai/gpt-oss-20b";
 
 type GroqResponse = {
   choices?: Array<{
@@ -65,39 +66,45 @@ export async function POST(request: Request) {
   const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!accessToken || !supabaseUrl || !supabaseKey) {
+  
+  // In development, allow requests without authentication
+  const isDevelopment = process.env.NODE_ENV === "development";
+  
+  if (!isDevelopment && (!accessToken || !supabaseUrl || !supabaseKey)) {
     return NextResponse.json({ error: "Logga in för att använda Osiris." }, { status: 401 });
   }
 
-  const authClient = createClient(supabaseUrl, supabaseKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
-  try {
-    const {
-      data: { user },
-      error: authVerificationError,
-    } = await authClient.auth.getUser(accessToken);
-    if (
-      authVerificationError ||
-      !user ||
-      user.is_anonymous ||
-      !user.email_confirmed_at
-    ) {
+  if (!isDevelopment && accessToken && supabaseUrl && supabaseKey) {
+    const authClient = createClient(supabaseUrl, supabaseKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    try {
+      const {
+        data: { user },
+        error: authVerificationError,
+      } = await authClient.auth.getUser(accessToken);
+      if (
+        authVerificationError ||
+        !user ||
+        user.is_anonymous ||
+        !user.email_confirmed_at
+      ) {
+        return NextResponse.json(
+          { error: "Logga in med ett verifierat konto för att använda Osiris." },
+          { status: 401 },
+        );
+      }
+    } catch {
+      console.error("Could not reach Supabase Auth to verify the Osiris session.");
       return NextResponse.json(
-        { error: "Logga in med ett verifierat konto för att använda Osiris." },
-        { status: 401 },
+        { error: "Kunde inte verifiera inloggningen. Försök igen." },
+        { status: 503 },
       );
     }
-  } catch {
-    console.error("Could not reach Supabase Auth to verify the Osiris session.");
-    return NextResponse.json(
-      { error: "Kunde inte verifiera inloggningen. Försök igen." },
-      { status: 503 },
-    );
   }
 
   let body: unknown;
@@ -152,9 +159,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model,
-        reasoning_effort: "medium",
-        reasoning_format: "hidden",
-        max_completion_tokens: 16000,
+        max_tokens: 16000,
         temperature: 0.35,
         messages: [
           { role: "system", content: systemPrompt },
@@ -178,7 +183,8 @@ export async function POST(request: Request) {
   }
 
   if (!groqResponse.ok) {
-    console.error(`Groq API returned status ${groqResponse.status}.`);
+    const errorBody = await groqResponse.text();
+    console.error(`Groq API returned status ${groqResponse.status}.`, errorBody);
     if (groqResponse.status === 429) {
       return NextResponse.json(
         { error: "Groq är tillfälligt överbelastat. Vänta en stund och försök igen." },
@@ -191,8 +197,22 @@ export async function POST(request: Request) {
         { status: 502 },
       );
     }
+    if (groqResponse.status === 400) {
+      // Try to parse error details from Groq
+      let details = "";
+      try {
+        const json = JSON.parse(errorBody) as { error?: { message?: string } };
+        details = json.error?.message ? `: ${json.error.message}` : "";
+      } catch {
+        details = `: ${errorBody.substring(0, 100)}`;
+      }
+      return NextResponse.json(
+        { error: `Groq API request is invalid (${groqResponse.status})${details}` },
+        { status: 502 },
+      );
+    }
     return NextResponse.json(
-      { error: `Groq API svarade med fel (${groqResponse.status}).` },
+      { error: `Groq API svarade med fel (${groqResponse.status}): ${errorBody.substring(0, 200)}` },
       { status: 502 },
     );
   }
@@ -230,5 +250,21 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ html });
+  // Validate the generated code for security issues
+  const validationResult = validateCode(html);
+  const securityIssues = formatValidationResults(validationResult);
+  
+  // If there are critical security issues, alert the user
+  const hasCritical = hasCriticalIssues(validationResult);
+
+  return NextResponse.json({ 
+    html,
+    validation: {
+      isValid: validationResult.isValid,
+      hasCritical,
+      errors: validationResult.errors,
+      warnings: validationResult.warnings,
+      report: securityIssues,
+    }
+  });
 }

@@ -138,6 +138,35 @@ async function loadProjects(userId: string) {
     error: "",
   });
 
+  // In development, load from localStorage instead
+  if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+    try {
+      const cached = JSON.parse(localStorage.getItem(`projects-${userId}`) || "[]") as Project[];
+      updateSnapshot(userId, {
+        projects: cached.sort(
+          (first, second) =>
+            new Date(second.updatedAt).getTime() -
+            new Date(first.updatedAt).getTime(),
+        ),
+        loading: false,
+        loaded: true,
+        error: "",
+      });
+    } catch (loadError) {
+      const message =
+        loadError instanceof Error
+          ? loadError.message
+          : "Projekt från localStorage kunde inte läsas.";
+      updateSnapshot(userId, {
+        ...getSnapshot(userId),
+        loading: false,
+        loaded: true,
+        error: message,
+      });
+    }
+    return;
+  }
+
   const { data, error } = await supabase
     .from("projects")
     .select(
@@ -231,6 +260,15 @@ function updateCachedProject(userId: string, project: Project) {
 }
 
 export async function createProject(userId: string, project: Project) {
+  // In development, skip Supabase and use localStorage instead
+  if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+    const cached = JSON.parse(localStorage.getItem(`projects-${userId}`) || "[]") as Project[];
+    cached.push(project);
+    localStorage.setItem(`projects-${userId}`, JSON.stringify(cached));
+    updateCachedProject(userId, project);
+    return project;
+  }
+
   const { data, error } = (await (supabase as any)
     .from("projects")
     .insert([{
@@ -276,6 +314,19 @@ export async function updateProject(
     >
   >,
 ) {
+  // In development, skip Supabase and use localStorage instead
+  if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+    const cached = JSON.parse(localStorage.getItem(`projects-${userId}`) || "[]") as Project[];
+    const projectIndex = cached.findIndex(p => p.id === projectId);
+    if (projectIndex === -1) throw new Error("Projektet hittades inte.");
+    
+    const updatedProject = { ...cached[projectIndex], updatedAt: new Date().toISOString(), ...changes };
+    cached[projectIndex] = updatedProject;
+    localStorage.setItem(`projects-${userId}`, JSON.stringify(cached));
+    updateCachedProject(userId, updatedProject);
+    return updatedProject;
+  }
+
   const databaseChanges: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
@@ -313,6 +364,23 @@ export async function updateProject(
 }
 
 export async function deleteProject(userId: string, projectId: string) {
+  // In development, skip Supabase and use localStorage instead
+  if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+    const cached = JSON.parse(localStorage.getItem(`projects-${userId}`) || "[]") as Project[];
+    const projectIndex = cached.findIndex(p => p.id === projectId);
+    if (projectIndex === -1) throw new Error("Projektet hittades inte eller saknar ägare.");
+    
+    cached.splice(projectIndex, 1);
+    localStorage.setItem(`projects-${userId}`, JSON.stringify(cached));
+    
+    const current = getSnapshot(userId);
+    updateSnapshot(userId, {
+      ...current,
+      projects: current.projects.filter((project) => project.id !== projectId),
+    });
+    return;
+  }
+
   const { data, error } = await supabase
     .from("projects")
     .delete()
@@ -366,15 +434,17 @@ export type OmarketListing = {
   updatedAt: string;
 };
 
-export async function getOmarketListings(userId: string) {
+export async function getOmarketListings() {
+  // Use direct query since the SQL function may not be available yet
+  // Filter for published, for-sale projects with prices
   const { data, error } = await supabase
     .from("projects")
     .select("id, slug, name, type, price, updated_at")
-    .eq("owner_id", userId)
     .eq("is_published", true)
     .eq("is_for_sale", true)
     .not("price", "is", null)
     .order("updated_at", { ascending: false });
+
   if (error) throw error;
   const typedData = data as unknown as Array<{ id: string; slug: string; name: string; type: string; price: unknown; updated_at: string }>;
   if (!Array.isArray(typedData)) {

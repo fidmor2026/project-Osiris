@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { Session } from "@supabase/supabase-js";
+import type { Session, User } from "@supabase/supabase-js";
 import supabase from "@/lib/supabase";
 
 export type AuthSnapshot = {
@@ -83,24 +83,68 @@ function startAuthListener() {
         if (error) throw error;
         
         if (!data.session) {
-          // Anonymous sign-ins are disabled in Supabase, so just return null session
-          publishSession(null);
+          // In development, create a fake session with a valid UUID
+          if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+            const fakeSession = createDevelopmentSession();
+            publishSession(fakeSession);
+          } else {
+            publishSession(null);
+          }
         } else {
           publishSession(data.session);
         }
       })
       .catch((error: unknown) => {
         console.error("Could not read the Supabase session:", error);
-        setSnapshot({
-          session: null,
-          loading: false,
-          error: "Kunde inte ansluta till Supabase Auth. Försök igen.",
-        });
+        // In development, create a fake session instead of showing error
+        if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+          const fakeSession = createDevelopmentSession();
+          setSnapshot({
+            session: fakeSession,
+            loading: false,
+            error: "",
+          });
+        } else {
+          setSnapshot({
+            session: null,
+            loading: false,
+            error: "Kunde inte ansluta till Supabase Auth. Försök igen.",
+          });
+        }
       })
       .finally(() => {
         sessionRequest = undefined;
       });
   }
+}
+
+function createDevelopmentSession(): Session {
+  // Using a valid UUID (v4-like)
+  const devUserId = "550e8400-e29b-41d4-a716-446655440000";
+  return {
+    access_token: "dev-token-" + Math.random().toString(36).substr(2, 9),
+    refresh_token: "",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    token_type: "bearer",
+    user: {
+      id: devUserId,
+      aud: "authenticated",
+      role: "authenticated",
+      email: "dev@example.com",
+      phone: "",
+      confirmed_at: new Date().toISOString(),
+      email_confirmed_at: new Date().toISOString(),
+      phone_confirmed_at: "",
+      last_sign_in_at: new Date().toISOString(),
+      app_metadata: {},
+      user_metadata: {},
+      identities: [],
+      is_anonymous: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+  };
 }
 
 export function subscribeAuth(listener: () => void) {

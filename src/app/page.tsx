@@ -16,11 +16,18 @@ import supabase from "@/lib/supabase";
 type GenerateResponse = {
   html?: string;
   error?: string;
+  validation?: {
+    isValid: boolean;
+    hasCritical: boolean;
+    errors: Array<{ code: string; message: string; severity: string }>;
+    warnings: Array<{ code: string; message: string }>;
+    report: string;
+  };
 };
 
 const modelOptions = [
-  { id: "openai/gpt-oss-20b", label: "Snabb", detail: "GPT-OSS 20B" },
-  { id: "openai/gpt-oss-120b", label: "Smart", detail: "GPT-OSS 120B" },
+  { id: "openai/gpt-oss-20b", label: "Snabb", detail: "GPT OSS 20B" },
+  { id: "openai/gpt-oss-120b", label: "Mycket Smart", detail: "GPT OSS 120B" },
 ] as const;
 
 const typeOptions: {
@@ -56,6 +63,14 @@ const initialMessage: ChatMessage = {
   role: "assistant",
   content: "Beskriv vad du vill ändra, så uppdaterar jag projektet.",
 };
+
+function generateUUID(): string {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 function projectTypeForPrompt(
   prompt: string,
@@ -180,7 +195,7 @@ export default function Home() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<ProjectType>("website");
   const [selectedModel, setSelectedModel] = useState<string>(
-    modelOptions[1].id,
+    modelOptions[0].id,
   );
   const [homePrompt, setHomePrompt] = useState("");
   const [workspacePrompt, setWorkspacePrompt] = useState("");
@@ -238,9 +253,9 @@ export default function Home() {
           model: selectedModel,
         }),
       });
-      let result: GenerateResponse;
+      let result: GenerateResponse & { validation?: Record<string, unknown> };
       try {
-        result = (await response.json()) as GenerateResponse;
+        result = (await response.json()) as GenerateResponse & { validation?: Record<string, unknown> };
       } catch {
         throw new Error(
           `Osiris-servern returnerade ett ogiltigt svar (${response.status}). Försök igen.`,
@@ -255,6 +270,17 @@ export default function Home() {
       }
       if (!response.ok || !generatedHtml) {
         throw new Error(result.error ?? "Kunde inte skapa HTML.");
+      }
+
+      // Check for security issues
+      if (result.validation) {
+        const validationReport = result.validation.report as string | undefined;
+        if (result.validation.hasCritical) {
+          console.warn("🚨 SECURITY ALERT - Critical issues found in generated code:", validationReport);
+          setError(`⚠️ SÄKERHETSKONTROLL:\n${validationReport}`);
+        } else if (validationReport && !result.validation.isValid) {
+          console.warn("⚠️ Security warnings in generated code:", validationReport);
+        }
       }
 
       await updateProject(userId, projectId, {
@@ -289,7 +315,7 @@ export default function Home() {
     if (!prompt || isGenerating || !userId) return;
 
     const now = new Date().toISOString();
-    const id = crypto.randomUUID();
+    const id = crypto.randomUUID ? crypto.randomUUID() : generateUUID();
     const name = titleFromPrompt(prompt) || "Nytt projekt";
     const slug = `${slugFromTitle(name) || "projekt"}-${id.slice(0, 6)}`;
     const project: Project = {
